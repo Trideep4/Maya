@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 
@@ -48,6 +50,27 @@ fun HomeScreen(vm: MainViewModel) {
         if (vm.messages.isNotEmpty()) listState.animateScrollToItem(vm.messages.lastIndex)
     }
 
+    var showSettings by remember { mutableStateOf(false) }
+    if (showSettings) {
+        var url by remember { mutableStateOf(vm.brainUrl()) }
+        var token by remember { mutableStateOf(vm.brainToken()) }
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title = { Text("AI Brain settings") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(url, { url = it }, label = { Text("Worker URL (https://...)") }, singleLine = true)
+                    OutlinedTextField(
+                        token, { token = it }, label = { Text("App token") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.saveBrain(url, token); showSettings = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showSettings = false }) { Text("Cancel") } },
+        )
+    }
+
     Column(
         Modifier.fillMaxSize()
             .background(Brush.verticalGradient(listOf(MayaBg, MayaSurface)))
@@ -55,6 +78,9 @@ fun HomeScreen(vm: MainViewModel) {
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            IconButton(onClick = { showSettings = true }) { Icon(Icons.Filled.Settings, "Settings") }
+        }
         Text("MAYA", style = MaterialTheme.typography.headlineMedium, color = MayaBlue)
         Text("Your Personal AI Assistant", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))

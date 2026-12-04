@@ -10,6 +10,7 @@ import com.maya.assistant.actions.AppLauncher
 import com.maya.assistant.actions.Contact
 import com.maya.assistant.actions.ContactsRepo
 import com.maya.assistant.actions.PhoneActions
+import com.maya.assistant.brain.BrainAction
 
 /** Rule-based router (Hindi/Devanagari + Hinglish + English). Phase 4 adds the AI brain. */
 class CommandRouter(private val context: Context) {
@@ -80,14 +81,7 @@ class CommandRouter(private val context: Context) {
             return RouterResult.Reply("WhatsApp se message bhejna Phase 7 me aayega. Abhi SMS bhej sakti hoon.")
         if (smsIntent) return handleSms(tokens)
 
-        if (callIntent) {
-            val name = nameFrom(tokens)
-            if (name.isBlank()) return RouterResult.Reply("Kisko call karna hai?")
-            return lookup(name, listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)) { c ->
-                pending = Pending { phone.call(c.name, c.number) }
-                RouterResult.Reply("${c.name} ko call karun? (haan / nahi)")
-            }
-        }
+        if (callIntent) return callByName(nameFrom(tokens))
 
         val openIntent = tokens.any { it in openWords }
         val contactWord = tokens.any { it in contactWords }
@@ -99,23 +93,63 @@ class CommandRouter(private val context: Context) {
         }
 
         if (tokens.any { it in numberWords } || (contactWord && !openIntent)) {
-            val name = nameFrom(tokens)
-            if (name.isBlank()) return RouterResult.Reply("Kiska number chahiye?")
-            return lookup(name, listOf(Manifest.permission.READ_CONTACTS)) { c ->
-                RouterResult.Reply("${c.name}: ${c.number}")
-            }
+            return numberByName(nameFrom(tokens))
         }
 
         if (openIntent) {
             val name = tokens.filter { it !in openWords && it !in fillerWords && it !in wakeWords }
                 .let { t -> if (t.firstOrNull() in setOf("maya", "माया")) t.drop(1) else t }
                 .joinToString(" ")
-            if (name.isBlank()) return RouterResult.Reply("Kaunsa app kholna hai?")
-            val label = launcher.launchByName(name)
-            return RouterResult.Reply(if (label != null) "Opening $label." else "\"$name\" naam ka app nahi mila.")
+            val opened = openApp(name)
+            // "start a story" etc: not an app, so let the AI brain handle it
+            return if (opened is RouterResult.Reply && opened.text.endsWith("nahi mila.")) RouterResult.Unknown else opened
         }
 
-        return RouterResult.Reply("Ye command abhi supported nahi hai. AI brain Phase 4 me judega.")
+        return RouterResult.Unknown
+    }
+
+    /** Runs one action planned by the AI brain. Only these whitelisted types are ever executed. */
+    fun execute(a: BrainAction): RouterResult = when (a.type) {
+        "open_app" -> openApp(a.args["app"].orEmpty())
+        "call" -> callByName(a.args["name"].orEmpty().trim().lowercase())
+        "redial" -> redial()
+        "sms" -> smsByName(a.args["name"].orEmpty().trim().lowercase(), a.args["body"]?.ifBlank { null })
+        "alarm" -> {
+            val h = a.args["hour"]?.toIntOrNull()
+            val m = a.args["minute"]?.toIntOrNull() ?: 0
+            RouterResult.Reply(if (h == null) "Alarm ka time samajh nahi aaya." else alarmAt(h, m))
+        }
+        "contact_info" -> numberByName(a.args["name"].orEmpty().trim().lowercase())
+        else -> RouterResult.Reply("")
+    }
+
+    private fun openApp(name: String): RouterResult {
+        val n = name.trim().lowercase()
+        if (n.isBlank()) return RouterResult.Reply("Kaunsa app kholna hai?")
+        val label = launcher.launchByName(n)
+        return RouterResult.Reply(if (label != null) "Opening $label." else "\"$name\" naam ka app nahi mila.")
+    }
+
+    private fun callByName(name: String): RouterResult {
+        if (name.isBlank()) return RouterResult.Reply("Kisko call karna hai?")
+        return lookup(name, listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)) { c ->
+            pending = Pending { phone.call(c.name, c.number) }
+            RouterResult.Reply("${c.name} ko call karun? (haan / nahi)")
+        }
+    }
+
+    private fun numberByName(name: String): RouterResult {
+        if (name.isBlank()) return RouterResult.Reply("Kiska number chahiye?")
+        return lookup(name, listOf(Manifest.permission.READ_CONTACTS)) { c ->
+            RouterResult.Reply("${c.name}: ${c.number}")
+        }
+    }
+
+    private fun smsByName(name: String, body: String?): RouterResult {
+        if (name.isBlank()) return RouterResult.Reply("Kisko message bhejna hai?")
+        return lookup(name, listOf(Manifest.permission.READ_CONTACTS)) { c ->
+            RouterResult.Reply(phone.smsDraft(c.name, c.number, body))
+        }
     }
 
     private fun nameFrom(tokens: List<String>): String {
@@ -153,11 +187,7 @@ class CommandRouter(private val context: Context) {
         val markerIdx = tokens.indexOfFirst { it in bodyMarkers }
         val nameTokens = if (markerIdx >= 0) tokens.subList(0, markerIdx) else tokens
         val body = if (markerIdx >= 0) tokens.drop(markerIdx + 1).joinToString(" ").ifBlank { null } else null
-        val name = nameFrom(nameTokens)
-        if (name.isBlank()) return RouterResult.Reply("Kisko message bhejna hai?")
-        return lookup(name, listOf(Manifest.permission.READ_CONTACTS)) { c ->
-            RouterResult.Reply(phone.smsDraft(c.name, c.number, body))
-        }
+        return smsByName(nameFrom(nameTokens), body)
     }
 
     private fun setAlarm(text: String, tokens: List<String>): String {
@@ -173,7 +203,11 @@ class CommandRouter(private val context: Context) {
         if (hour == null) return "Alarm kis time ka lagana hai? Jaise \"6 baje alarm laga do\"."
         val evening = tokens.any { it in setOf("pm", "shaam", "sham", "raat", "dopahar", "शाम", "रात", "दोपहर") }
         if (evening && hour < 12) hour += 12
-        if (hour > 23 || minute > 59) return "Ye time sahi nahi lag raha."
+        return alarmAt(hour, minute)
+    }
+
+    private fun alarmAt(hour: Int, minute: Int): String {
+        if (hour !in 0..23 || minute !in 0..59) return "Ye time sahi nahi lag raha."
         val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
             putExtra(AlarmClock.EXTRA_HOUR, hour)
             putExtra(AlarmClock.EXTRA_MINUTES, minute)

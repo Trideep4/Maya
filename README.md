@@ -23,3 +23,8 @@ APK: app/build/outputs/apk/debug/
 - "dobara call karo" / "redial" -> last number MAYA called
 - "Rahul ka number batao", "Rahul ka contact kholo"
 - "Rahul ko message bhejo ki main late hoon" -> SMS draft opens, you tap Send
+
+## AI brain (v4)
+1. Deploy `backend/worker.js` as a Cloudflare Worker (see chat steps). Set secrets APP_TOKEN and ANTHROPIC_API_KEY (or PROVIDER=gemini + GEMINI_API_KEY).
+2. In the app tap the gear icon, enter the Worker URL and the same APP_TOKEN.
+3. Anything the local rules do not understand goes to the AI. Simple commands (open app, alarm, call) stay instant and offline.
