@@ -32,6 +32,12 @@ fun HomeScreen(vm: MainViewModel) {
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) vm.startListening()
     }
+    val multiPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        vm.onPermissionResult(r)
+    }
+    LaunchedEffect(vm.permissionRequest) {
+        vm.permissionRequest?.let { multiPermission.launch(it.toTypedArray()) }
+    }
     fun onMic() {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
             vm.startListening()
@@ -64,6 +70,13 @@ fun HomeScreen(vm: MainViewModel) {
                         color = if (m.fromUser) MayaPurple.copy(alpha = 0.5f) else MayaSurface,
                     ) { Text(m.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
                 }
+            }
+        }
+
+        if (vm.awaitingConfirm) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { vm.submit("haan") }, modifier = Modifier.weight(1f)) { Text("Haan") }
+                OutlinedButton(onClick = { vm.submit("nahi") }, modifier = Modifier.weight(1f)) { Text("Nahi") }
             }
         }
 

@@ -1,19 +1,48 @@
 package com.maya.assistant.domain
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.AlarmClock
+import androidx.core.content.ContextCompat
 import com.maya.assistant.actions.AppLauncher
+import com.maya.assistant.actions.Contact
+import com.maya.assistant.actions.ContactsRepo
+import com.maya.assistant.actions.PhoneActions
 
-/** Phase 1 rule-based router (Hindi/Devanagari + Hinglish + English). Phase 4 adds the AI brain. */
+/** Rule-based router (Hindi/Devanagari + Hinglish + English). Phase 4 adds the AI brain. */
 class CommandRouter(private val context: Context) {
     private val launcher = AppLauncher(context)
+    private val phone = PhoneActions(context)
+
+    private class Pending(val action: () -> String)
+    private var pending: Pending? = null
+    val hasPending: Boolean get() = pending != null
+    fun cancelPending() { pending = null }
 
     private val openWords = setOf("open", "launch", "start", "kholo", "khol", "kholna", "kholiye",
         "खोलो", "खोल", "खोलिए", "खोलें", "खोलना", "ओपन", "चालू", "शुरू")
-    private val fillerWords = setOf("hey", "hi", "hello", "maya", "please", "do", "karo", "kar", "app", "ko", "ka", "ki",
-        "हे", "हेलो", "माया", "प्लीज", "करो", "कर", "दो", "को", "ऐप", "एप", "ऐप्प", "का", "की")
     private val stopWords = setOf("stop", "ruko", "emergency", "रुको", "रुक", "बंद", "स्टॉप")
+    private val yesWords = setOf("haan", "han", "ha", "yes", "yep", "yeah", "ok", "okay", "theek", "thik",
+        "हाँ", "हां", "हा", "ठीक", "जी")
+    private val noWords = setOf("nahi", "nahin", "no", "nope", "cancel", "mat", "नहीं", "नही", "ना", "मत")
+
+    private val strongCall = setOf("call", "कॉल", "कौल", "काल", "dial", "डायल", "milao", "मिलाओ")
+    private val phoneWords = setOf("phone", "फोन", "फ़ोन")
+    private val phoneDo = setOf("lagao", "laga", "लगाओ", "लगा", "karo", "करो")
+    private val redialWords = setOf("redial", "रीडायल")
+    private val againWords = setOf("dobara", "दोबारा", "phir", "फिर")
+    private val smsWords = setOf("sms", "message", "msg", "text", "मैसेज", "मेसेज", "एसएमएस", "संदेश")
+    private val whatsappWords = setOf("whatsapp", "व्हाट्सएप", "व्हाट्सऐप", "वॉट्सऐप", "वाट्सएप")
+    private val numberWords = setOf("number", "nambar", "नंबर", "नम्बर")
+    private val contactWords = setOf("contact", "contacts", "कॉन्टैक्ट", "कॉन्टेक्ट", "कांटेक्ट", "कॉन्टैक्ट्स")
+    private val bodyMarkers = setOf("ki", "कि", "likho", "लिखो", "saying", "that", "bolo", "बोलो")
+    private val wakeWords = setOf("hey", "hi", "hello", "हे", "हेलो", "ओके")
+    private val fillerWords = setOf("please", "do", "karo", "kar", "ko", "ka", "ki", "ke", "se", "app", "mero", "mera", "meri",
+        "bhejo", "send", "batao", "bata", "dhundo", "search", "find", "number",
+        "प्लीज", "करो", "कर", "दो", "को", "का", "की", "के", "से", "ऐप", "एप", "मेरा", "मेरी", "मेरे",
+        "भेजो", "बताओ", "बता", "ढूंढो", "नाम", "जरा", "ज़रा")
 
     private val hindiNumbers = mapOf(
         "एक" to 1, "दो" to 2, "तीन" to 3, "चार" to 4, "पांच" to 5, "पाँच" to 5, "छह" to 6, "छः" to 6, "छै" to 6,
@@ -22,36 +51,117 @@ class CommandRouter(private val context: Context) {
         "eight" to 8, "nine" to 9, "ten" to 10, "eleven" to 11, "twelve" to 12,
     )
 
-    private fun normalize(raw: String): String {
-        val sb = StringBuilder()
-        for (ch in raw.trim().lowercase()) {
-            val d = if (ch in '\u0966'..'\u096F') ch - '\u0966' else -1  // Devanagari digits
-            sb.append(if (d >= 0) ('0' + d) else ch)
-        }
-        return sb.toString().replace(Regex("[.,!?।]"), " ").replace(Regex("\\s+"), " ").trim()
-    }
+    private fun has(permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
-    fun handle(raw: String): String {
-        val text = normalize(raw)
-        if (text.isEmpty()) return "Kuch bolein ya likhein."
+    fun handle(raw: String): RouterResult {
+        val text = TextUtil.normalize(raw)
+        if (text.isEmpty()) return RouterResult.Reply("Kuch bolein ya likhein.")
         val tokens = text.split(" ")
 
-        if (tokens.any { it in stopWords }) return "Ruk gayi."
-
-        if (text.contains("alarm") || text.contains("अलार्म")) return setAlarm(text, tokens)
-
-        if (tokens.any { it in openWords }) {
-            val name = tokens.filter { it !in openWords && it !in fillerWords }.joinToString(" ")
-            if (name.isBlank()) return "Kaunsa app kholna hai?"
-            val label = launcher.launchByName(name)
-            return if (label != null) "Opening $label." else "\"$name\" naam ka app nahi mila."
+        pending?.let { p ->
+            pending = null
+            if (tokens.any { it in yesWords }) return RouterResult.Reply(p.action())
+            if (tokens.any { it in noWords }) return RouterResult.Reply("Theek hai, cancel kar diya.")
+            // anything else: treat as a fresh command
         }
 
-        return "Ye command abhi supported nahi hai. AI brain Phase 4 me judega."
+        if (tokens.any { it in stopWords }) { pending = null; return RouterResult.Reply("Ruk gayi.") }
+
+        if (text.contains("alarm") || text.contains("अलार्म")) return RouterResult.Reply(setAlarm(text, tokens))
+
+        val callIntent = tokens.any { it in strongCall } ||
+            (tokens.any { it in phoneWords } && tokens.any { it in phoneDo })
+
+        if (tokens.any { it in redialWords } || (callIntent && tokens.any { it in againWords })) return redial()
+
+        val smsIntent = tokens.any { it in smsWords }
+        if (smsIntent && tokens.any { it in whatsappWords })
+            return RouterResult.Reply("WhatsApp se message bhejna Phase 7 me aayega. Abhi SMS bhej sakti hoon.")
+        if (smsIntent) return handleSms(tokens)
+
+        if (callIntent) {
+            val name = nameFrom(tokens)
+            if (name.isBlank()) return RouterResult.Reply("Kisko call karna hai?")
+            return lookup(name, listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)) { c ->
+                pending = Pending { phone.call(c.name, c.number) }
+                RouterResult.Reply("${c.name} ko call karun? (haan / nahi)")
+            }
+        }
+
+        val openIntent = tokens.any { it in openWords }
+        val contactWord = tokens.any { it in contactWords }
+        if (openIntent && contactWord) {
+            val name = nameFrom(tokens)
+            if (name.isNotBlank()) return lookup(name, listOf(Manifest.permission.READ_CONTACTS)) { c ->
+                RouterResult.Reply(phone.openContact(c))
+            }
+        }
+
+        if (tokens.any { it in numberWords } || (contactWord && !openIntent)) {
+            val name = nameFrom(tokens)
+            if (name.isBlank()) return RouterResult.Reply("Kiska number chahiye?")
+            return lookup(name, listOf(Manifest.permission.READ_CONTACTS)) { c ->
+                RouterResult.Reply("${c.name}: ${c.number}")
+            }
+        }
+
+        if (openIntent) {
+            val name = tokens.filter { it !in openWords && it !in fillerWords && it !in wakeWords }
+                .let { t -> if (t.firstOrNull() in setOf("maya", "माया")) t.drop(1) else t }
+                .joinToString(" ")
+            if (name.isBlank()) return RouterResult.Reply("Kaunsa app kholna hai?")
+            val label = launcher.launchByName(name)
+            return RouterResult.Reply(if (label != null) "Opening $label." else "\"$name\" naam ka app nahi mila.")
+        }
+
+        return RouterResult.Reply("Ye command abhi supported nahi hai. AI brain Phase 4 me judega.")
+    }
+
+    private fun nameFrom(tokens: List<String>): String {
+        var t = tokens
+        while (t.isNotEmpty() && t.first() in wakeWords) t = t.drop(1)
+        if (t.isNotEmpty() && t.first() in setOf("maya", "माया")) t = t.drop(1)
+        val skip = openWords + strongCall + phoneWords + phoneDo + redialWords + againWords +
+            smsWords + numberWords + contactWords + bodyMarkers + fillerWords
+        return t.filter { it !in skip }.joinToString(" ")
+    }
+
+    private fun lookup(
+        name: String,
+        permissions: List<String>,
+        onSingle: (Contact) -> RouterResult,
+    ): RouterResult {
+        if (!has(Manifest.permission.READ_CONTACTS))
+            return RouterResult.NeedPermission(permissions, "Contacts dhoondhne ke liye permission chahiye.")
+        val matches = ContactsRepo.find(context, name)
+        if (matches.isEmpty()) return RouterResult.Reply("\"$name\" naam ka contact nahi mila.")
+        val best = matches.first().score
+        val top = matches.filter { it.score == best }
+        if (top.size > 1)
+            return RouterResult.Reply("Kaunsa? " + top.take(3).joinToString(", ") { it.contact.name } + ". Poora naam bolein.")
+        return onSingle(top.first().contact)
+    }
+
+    private fun redial(): RouterResult {
+        val last = phone.lastCall() ?: return RouterResult.Reply("Abhi tak MAYA se koi call nahi kiya, redial ke liye number nahi hai.")
+        pending = Pending { phone.call(last.first, last.second) }
+        return RouterResult.Reply("${last.first} ko dobara call karun? (haan / nahi)")
+    }
+
+    private fun handleSms(tokens: List<String>): RouterResult {
+        val markerIdx = tokens.indexOfFirst { it in bodyMarkers }
+        val nameTokens = if (markerIdx >= 0) tokens.subList(0, markerIdx) else tokens
+        val body = if (markerIdx >= 0) tokens.drop(markerIdx + 1).joinToString(" ").ifBlank { null } else null
+        val name = nameFrom(nameTokens)
+        if (name.isBlank()) return RouterResult.Reply("Kisko message bhejna hai?")
+        return lookup(name, listOf(Manifest.permission.READ_CONTACTS)) { c ->
+            RouterResult.Reply(phone.smsDraft(c.name, c.number, body))
+        }
     }
 
     private fun setAlarm(text: String, tokens: List<String>): String {
-        var hour: Int? = null
+        var hour: Int?
         var minute = 0
         val m = Regex("(\\d{1,2})(?::(\\d{2}))?").find(text)
         if (m != null) {

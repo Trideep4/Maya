@@ -17,3 +17,9 @@ APK: app/build/outputs/apk/debug/
 ## Try
 - "YouTube kholo", "open WhatsApp"
 - "kal subah 6 baje alarm laga do"
+
+## Calling & contacts (v3)
+- "Rahul ko call karo" / "राहुल को कॉल करो" -> asks haan/nahi, then calls
+- "dobara call karo" / "redial" -> last number MAYA called
+- "Rahul ka number batao", "Rahul ka contact kholo"
+- "Rahul ko message bhejo ki main late hoon" -> SMS draft opens, you tap Send
