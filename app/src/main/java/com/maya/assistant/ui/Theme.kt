@@ -1,6 +1,7 @@
 package com.maya.assistant.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -21,4 +22,6 @@ private val Colors = darkColorScheme(
 
 @Composable
 fun MayaTheme(content: @Composable () -> Unit) =
-    MaterialTheme(colorScheme = Colors, content = content)
+    MaterialTheme(colorScheme = Colors) {
+        Surface(color = MayaBg, contentColor = Color.White, content = content)
+    }
