@@ -34,3 +34,8 @@ APK: app/build/outputs/apk/debug/
 - The wake-word model (Vosk small English) is downloaded by the GitHub Actions build into assets; first start unpacks it.
 - Incoming call: MAYA asks "Uthaun ya kaat doon?" - say "uthao" or "kaat do".
 - Also allow "display over other apps" and disable battery optimization for MAYA, otherwise some phones kill the service or block app launching.
+
+## Music & Maps (v7)
+- "Arijit Singh ke gaane chalao", "pause", "next", "volume badhao", "volume 50"
+- "Guwahati le chalo" -> asks haan/nahi, then starts navigation; "nearest hospital" goes through the AI brain -> Maps search
+- Redeploy backend/worker.js to Cloudflare so the AI knows the new actions.

@@ -10,6 +10,8 @@ import com.maya.assistant.actions.AppLauncher
 import com.maya.assistant.actions.Contact
 import com.maya.assistant.actions.ContactsRepo
 import com.maya.assistant.actions.LaunchHelper
+import com.maya.assistant.actions.MapsActions
+import com.maya.assistant.actions.MediaActions
 import com.maya.assistant.actions.PhoneActions
 import com.maya.assistant.brain.BrainAction
 
@@ -17,6 +19,8 @@ import com.maya.assistant.brain.BrainAction
 class CommandRouter(private val context: Context) {
     private val launcher = AppLauncher(context)
     private val phone = PhoneActions(context)
+    private val media = MediaActions(context)
+    private val maps = MapsActions(context)
 
     private class Pending(val action: () -> String)
     private var pending: Pending? = null
@@ -45,6 +49,25 @@ class CommandRouter(private val context: Context) {
         "bhejo", "send", "batao", "bata", "dhundo", "search", "find", "number",
         "प्लीज", "करो", "कर", "दो", "को", "का", "की", "के", "से", "ऐप", "एप", "मेरा", "मेरी", "मेरे",
         "भेजो", "बताओ", "बता", "ढूंढो", "नाम", "जरा", "ज़रा")
+
+    private val pauseWords = setOf("pause", "पॉज़", "पॉज")
+    private val resumeWords = setOf("resume", "रिज्यूम")
+    private val nextWords = setOf("next", "skip", "अगला", "agla", "agle", "अगले")
+    private val prevWords = setOf("previous", "पिछला", "pichla", "pichle", "पिछले")
+    private val volumeWords = setOf("volume", "वॉल्यूम", "वॉलयूम", "आवाज़", "आवाज", "awaaz", "awaz")
+    private val volUp = setOf("up", "badhao", "badha", "बढ़ाओ", "बढ़ा", "ज्यादा", "zyada", "jyada", "increase", "tez", "तेज़", "तेज")
+    private val volDown = setOf("down", "kam", "कम", "घटाओ", "ghatao", "decrease", "dheere", "धीरे")
+    private val volMax = setOf("full", "max", "maximum", "फुल")
+    private val volMute = setOf("mute", "म्यूट")
+    private val playWords = setOf("play", "chalao", "chala", "chalana", "चलाओ", "चला", "चलाना", "bajao", "baja",
+        "बजाओ", "बजा", "sunao", "suna", "सुनाओ", "सुना")
+    private val songWords = setOf("song", "songs", "gaana", "gana", "gaane", "gane", "music",
+        "गाना", "गाने", "गीत", "म्यूजिक", "म्यूज़िक", "संगीत")
+    private val musicFiller = setOf("pe", "par", "mein", "me", "में", "पर", "पे", "ek", "एक", "koi", "कोई")
+    private val navWords = setOf("navigate", "navigation", "directions", "direction", "route",
+        "नेविगेट", "नेविगेशन", "रास्ता", "raasta", "rasta", "रास्ते")
+    private val navFiller = setOf("take", "me", "to", "le", "ले", "chalo", "चलो", "mujhe", "मुझे", "tak", "तक",
+        "jao", "जाओ", "jana", "जाना", "dikhao", "show", "for", "दिखाओ")
 
     private val hindiNumbers = mapOf(
         "एक" to 1, "दो" to 2, "तीन" to 3, "चार" to 4, "पांच" to 5, "पाँच" to 5, "छह" to 6, "छः" to 6, "छै" to 6,
@@ -84,6 +107,44 @@ class CommandRouter(private val context: Context) {
 
         if (callIntent) return callByName(nameFrom(tokens))
 
+        // ----- music, volume, navigation (simple phrases handled offline; the AI brain handles the rest) -----
+        val mediaCmd = when {
+            tokens.any { it in pauseWords } -> "pause"
+            tokens.any { it in nextWords } -> "next"
+            tokens.any { it in prevWords } -> "previous"
+            tokens.any { it in resumeWords } -> "play"
+            else -> null
+        }
+        if (mediaCmd != null && tokens.size <= 4) return RouterResult.Reply(media.control(mediaCmd))
+
+        if (tokens.any { it in volumeWords }) {
+            val level = Regex("(\\d{1,3})").find(text)?.groupValues?.get(1)?.toIntOrNull()
+            val dir = when {
+                tokens.any { it in volMute } -> "mute"
+                tokens.any { it in volMax } -> "max"
+                tokens.any { it in volUp } -> "up"
+                tokens.any { it in volDown } -> "down"
+                else -> ""
+            }
+            return RouterResult.Reply(media.volume(dir, level))
+        }
+
+        if (tokens.any { it in playWords } && tokens.any { it in songWords }) {
+            val q = leadingMayaRemoved(tokens).filter {
+                it !in playWords && it !in songWords && it !in fillerWords && it !in wakeWords && it !in musicFiller
+            }.joinToString(" ")
+            return RouterResult.Reply(if (q.isBlank()) media.control("play") else media.play(q))
+        }
+
+        val navIntent = tokens.any { it in navWords } || text.contains("le chalo") ||
+            text.contains("ले चलो") || text.contains("take me to")
+        if (navIntent) {
+            val dest = leadingMayaRemoved(tokens).filter {
+                it !in navWords && it !in navFiller && it !in fillerWords && it !in wakeWords
+            }.joinToString(" ")
+            return navigateTo(dest)
+        }
+
         val openIntent = tokens.any { it in openWords }
         val contactWord = tokens.any { it in contactWords }
         if (openIntent && contactWord) {
@@ -121,7 +182,25 @@ class CommandRouter(private val context: Context) {
             RouterResult.Reply(if (h == null) "Alarm ka time samajh nahi aaya." else alarmAt(h, m))
         }
         "contact_info" -> numberByName(a.args["name"].orEmpty().trim().lowercase())
+        "play_music" -> RouterResult.Reply(a.args["query"].orEmpty().trim().let { if (it.isBlank()) media.control("play") else media.play(it) })
+        "media_control" -> RouterResult.Reply(media.control(a.args["command"].orEmpty().trim().lowercase()))
+        "volume" -> RouterResult.Reply(media.volume(a.args["direction"].orEmpty().trim().lowercase(), a.args["level"]?.toIntOrNull()))
+        "maps_search" -> RouterResult.Reply(a.args["query"].orEmpty().trim().let { if (it.isBlank()) "Kya dhoondhna hai?" else maps.search(it) })
+        "navigate" -> navigateTo(a.args["destination"].orEmpty().trim())
         else -> RouterResult.Reply("")
+    }
+
+    private fun leadingMayaRemoved(tokens: List<String>): List<String> {
+        var t = tokens
+        while (t.isNotEmpty() && t.first() in wakeWords) t = t.drop(1)
+        if (t.isNotEmpty() && t.first() in setOf("maya", "माया")) t = t.drop(1)
+        return t
+    }
+
+    private fun navigateTo(destination: String): RouterResult {
+        if (destination.isBlank()) return RouterResult.Reply("Kahan jana hai?")
+        pending = Pending { maps.navigate(destination) }
+        return RouterResult.Reply("$destination ke liye navigation shuru karun? (haan / nahi)")
     }
 
     private fun openApp(name: String): RouterResult {

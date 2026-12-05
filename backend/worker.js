@@ -20,14 +20,19 @@ Supported action types (use ONLY these):
 - {"type":"sms","name":"<contact name>","body":"<message text, may be empty>"}
 - {"type":"alarm","hour":<0-23>,"minute":<0-59>}
 - {"type":"contact_info","name":"<contact name>"}
+- {"type":"play_music","query":"<song, artist or album to play>"}
+- {"type":"media_control","command":"pause|play|next|previous"}
+- {"type":"volume","direction":"up|down|max|mute","level":<0-100, optional>}
+- {"type":"maps_search","query":"<place or category, e.g. hospitals near me>"}
+- {"type":"navigate","destination":"<place>"}
 
 Rules:
 - Use actions only when the user asked for one. For questions, chat, translation, writing text and summaries, answer in "reply" and use "actions": [].
 - Break complex commands into several actions, in order.
-- The app asks the user to confirm calls and the user sends SMS themselves, so for call, redial and sms keep "reply" empty ("").
+- The app asks the user to confirm calls and the user sends SMS themselves, so for call, redial, sms and navigate keep "reply" empty ("").
 - For other actions, "reply" is a brief confirmation; never claim something is already finished.
 - Convert times to 24-hour. Morning 6 means 6; evening 6 means 18.
-- Not available yet: music playback, navigation and directions, calendar events, reminders, email, WhatsApp/Instagram/Facebook messages or posts. If asked, say briefly that it is not added yet and use "actions": [] (open_app is fine to just open the related app).
+- Not available yet: calendar events, reminders, email, WhatsApp/Instagram/Facebook messages or posts. If asked, say briefly that it is not added yet and use "actions": [] (open_app is fine to just open the related app).
 - Never invent contact names or phone numbers. If the contact name is missing, ask for it in "reply" and use no action.
 - If the request is unclear, ask one short clarifying question in "reply".`;
 
