@@ -23,8 +23,8 @@ class AppLauncher(private val context: Context) {
         "म्यूजिक" to "music", "music" to "music",
     )
 
-    /** Returns the label of the launched app, or null if not found. */
-    fun launchByName(spoken: String): String? {
+    /** Returns (app label, started directly?) or null if no such app. */
+    fun launchByName(spoken: String): Pair<String, Boolean>? {
         val key = spoken.trim().lowercase()
         if (key.isEmpty()) return null
         val target = aliases[key]
@@ -37,8 +37,7 @@ class AppLauncher(private val context: Context) {
             ?: apps.firstOrNull { it.loadLabel(pm).toString().lowercase().contains(target) }
             ?: return null
         val intent = pm.getLaunchIntentForPackage(match.activityInfo.packageName) ?: return null
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-        return match.loadLabel(pm).toString()
+        val label = match.loadLabel(pm).toString()
+        return label to LaunchHelper.launch(context, intent, label)
     }
 }

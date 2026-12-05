@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import com.maya.assistant.actions.AppLauncher
 import com.maya.assistant.actions.Contact
 import com.maya.assistant.actions.ContactsRepo
+import com.maya.assistant.actions.LaunchHelper
 import com.maya.assistant.actions.PhoneActions
 import com.maya.assistant.brain.BrainAction
 
@@ -126,8 +127,14 @@ class CommandRouter(private val context: Context) {
     private fun openApp(name: String): RouterResult {
         val n = name.trim().lowercase()
         if (n.isBlank()) return RouterResult.Reply("Kaunsa app kholna hai?")
-        val label = launcher.launchByName(n)
-        return RouterResult.Reply(if (label != null) "Opening $label." else "\"$name\" naam ka app nahi mila.")
+        val r = launcher.launchByName(n)
+        return RouterResult.Reply(
+            when {
+                r == null -> "\"$name\" naam ka app nahi mila."
+                r.second -> "Opening ${r.first}."
+                else -> "${r.first} kholne ke liye notification par tap karein."
+            }
+        )
     }
 
     private fun callByName(name: String): RouterResult {
@@ -213,11 +220,11 @@ class CommandRouter(private val context: Context) {
             putExtra(AlarmClock.EXTRA_MINUTES, minute)
             putExtra(AlarmClock.EXTRA_MESSAGE, "MAYA")
             putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return try {
-            context.startActivity(intent)
-            "Alarm set: %02d:%02d.".format(hour, minute)
+            val t = "%02d:%02d".format(hour, minute)
+            if (LaunchHelper.launch(context, intent, "Alarm $t")) "Alarm set: $t."
+            else "Alarm $t ke liye notification par tap karein."
         } catch (e: Exception) {
             "Clock app alarm set nahi kar paya."
         }

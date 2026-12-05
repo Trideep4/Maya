@@ -32,8 +32,8 @@ class PhoneActions(private val context: Context) {
             } catch (e: Exception) { /* fall back to the dialer below */ }
         }
         return try {
-            context.startActivity(Intent(Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            "Dialer khol diya, call button dabaiye."
+            if (LaunchHelper.launch(context, Intent(Intent.ACTION_DIAL, uri), "Dialer")) "Dialer khol diya, call button dabaiye."
+            else "Dialer kholne ke liye notification par tap karein."
         } catch (e: Exception) {
             "Call nahi lag paya."
         }
@@ -42,11 +42,10 @@ class PhoneActions(private val context: Context) {
     /** Opens the SMS composer with the draft filled in. The user taps Send. */
     fun smsDraft(name: String, number: String, body: String?): String {
         val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number)))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (!body.isNullOrBlank()) intent.putExtra("sms_body", body)
         return try {
-            context.startActivity(intent)
-            "$name ke liye message draft khol diya. Send aap dabaiye."
+            if (LaunchHelper.launch(context, intent, "$name ka message draft")) "$name ke liye message draft khol diya. Send aap dabaiye."
+            else "$name ka message draft kholne ke liye notification par tap karein. Send aap dabaiye."
         } catch (e: Exception) {
             "Messages app nahi khul paya."
         }
@@ -55,8 +54,8 @@ class PhoneActions(private val context: Context) {
     fun openContact(c: Contact): String {
         val uri = ContactsContract.Contacts.getLookupUri(c.id, c.lookupKey)
         return try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            "${c.name} ka contact khol diya."
+            if (LaunchHelper.launch(context, Intent(Intent.ACTION_VIEW, uri), "${c.name} ka contact")) "${c.name} ka contact khol diya."
+            else "${c.name} ka contact kholne ke liye notification par tap karein."
         } catch (e: Exception) {
             "Contact nahi khul paya."
         }
