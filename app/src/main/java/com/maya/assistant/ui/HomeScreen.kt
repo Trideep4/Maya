@@ -1,7 +1,11 @@
 package com.maya.assistant.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -24,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.maya.assistant.service.MayaService
 
 @Composable
 fun HomeScreen(vm: MainViewModel) {
@@ -51,6 +56,21 @@ fun HomeScreen(vm: MainViewModel) {
     }
 
     var showSettings by remember { mutableStateOf(false) }
+    val wakeOn by MayaService.running.collectAsState()
+    val wakePerms = remember {
+        buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            add(Manifest.permission.READ_CONTACTS)
+            add(Manifest.permission.CALL_PHONE)
+            add(Manifest.permission.READ_PHONE_STATE)
+            add(Manifest.permission.ANSWER_PHONE_CALLS)
+            add(Manifest.permission.READ_CALL_LOG)
+            if (Build.VERSION.SDK_INT >= 33) add("android.permission.POST_NOTIFICATIONS")
+        }.toTypedArray()
+    }
+    val wakePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r[Manifest.permission.RECORD_AUDIO] == true) MayaService.start(ctx)
+    }
     if (showSettings) {
         var url by remember { mutableStateOf(vm.brainUrl()) }
         var token by remember { mutableStateOf(vm.brainToken()) }
@@ -59,6 +79,18 @@ fun HomeScreen(vm: MainViewModel) {
             title = { Text("AI Brain settings") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Hey Maya (background)", Modifier.weight(1f))
+                        Switch(checked = wakeOn, onCheckedChange = { on ->
+                            if (on) wakePermission.launch(wakePerms) else MayaService.stop(ctx)
+                        })
+                    }
+                    TextButton(onClick = {
+                        ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+                    }) { Text("Allow display over other apps") }
+                    TextButton(onClick = {
+                        ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
+                    }) { Text("Battery: allow background") }
                     OutlinedTextField(url, { url = it }, label = { Text("Worker URL (https://...)") }, singleLine = true)
                     OutlinedTextField(
                         token, { token = it }, label = { Text("App token") }, singleLine = true,

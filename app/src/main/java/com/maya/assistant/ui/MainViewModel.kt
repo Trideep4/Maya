@@ -7,16 +7,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.maya.assistant.brain.BrainClient
 import com.maya.assistant.brain.BrainSettings
-import com.maya.assistant.domain.CommandRouter
-import com.maya.assistant.domain.RouterResult
+import com.maya.assistant.domain.AssistantCore
 import com.maya.assistant.voice.SpeechManager
 import com.maya.assistant.voice.TtsManager
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.time.ZonedDateTime
 
 data class ChatMessage(val text: String, val fromUser: Boolean)
 
@@ -29,7 +24,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var retryText: String? = null
     private val settings = BrainSettings(app)
-    private val router = CommandRouter(app)
+    private val core = AssistantCore(app)
     private val tts = TtsManager(app) { orb = OrbState.IDLE; status = "Ready" }
     private val speech = SpeechManager(
         app,
@@ -53,7 +48,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopAll() {
         speech.stop(); tts.stop()
-        router.cancelPending(); awaitingConfirm = false
+        core.cancelPending(); awaitingConfirm = false
         orb = OrbState.IDLE; status = "Stopped"
     }
 
@@ -65,56 +60,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun process(text: String) {
         orb = OrbState.THINKING; status = "Thinking…"
-        when (val r = router.handle(text)) {
-            is RouterResult.Reply -> respond(r.text)
-            is RouterResult.NeedPermission -> askPermission(text, r)
-            RouterResult.Unknown -> askBrain(text)
-        }
-        awaitingConfirm = router.hasPending
-    }
-
-    private fun askPermission(text: String, r: RouterResult.NeedPermission) {
-        retryText = text
-        permissionRequest = r.permissions
-        respond(r.message)
-    }
-
-    private fun askBrain(text: String) {
-        if (!settings.configured) {
-            respond("AI brain set nahi hai. Upar ⚙ settings me Worker URL aur Token daaliye.")
-            return
-        }
         val history = messages.dropLast(1).takeLast(8)
             .map { (if (it.fromUser) "user" else "assistant") to it.text }
-        status = "Soch rahi hoon…"
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    BrainClient.ask(settings.url, settings.token, text, history, ZonedDateTime.now().toString())
+            when (val r = core.process(text, history)) {
+                is AssistantCore.Result.Say -> respond(r.text)
+                is AssistantCore.Result.NeedPermission -> {
+                    retryText = text
+                    permissionRequest = r.permissions
+                    respond(r.message)
                 }
             }
-            result.onFailure { respond("AI se connect nahi ho paya: ${it.message ?: "unknown error"}") }
-            result.onSuccess { plan ->
-                val outputs = mutableListOf<String>()
-                var permission: RouterResult.NeedPermission? = null
-                for (a in plan.actions.take(5)) {
-                    when (val r = router.execute(a)) {
-                        is RouterResult.Reply -> if (r.text.isNotBlank()) outputs += r.text
-                        is RouterResult.NeedPermission -> { permission = r; break }
-                        RouterResult.Unknown -> {}
-                    }
-                    if (router.hasPending) break
-                }
-                when {
-                    permission != null -> askPermission(text, permission)
-                    router.hasPending -> respond(outputs.lastOrNull().orEmpty())
-                    else -> respond(
-                        (listOf(plan.reply) + outputs).filter { it.isNotBlank() }
-                            .joinToString(" ").ifBlank { "Samajh nahi aaya, dobara bolein." }
-                    )
-                }
-                awaitingConfirm = router.hasPending
-            }
+            awaitingConfirm = core.router.hasPending
         }
     }
 
@@ -129,6 +86,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun respond(reply: String) {
+        if (reply.isBlank()) return
         messages += ChatMessage(reply, false)
         orb = OrbState.SPEAKING; status = "Speaking…"
         tts.speak(reply)

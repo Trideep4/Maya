@@ -4,7 +4,8 @@
 //   PROVIDER           "anthropic" (default) or "gemini"
 //   ANTHROPIC_API_KEY  (secret) if PROVIDER=anthropic
 //   GEMINI_API_KEY     (secret) if PROVIDER=gemini
-//   MODEL              (optional) override the default model name
+//   MODEL              (optional) main model name
+//   FALLBACK_MODEL     (optional) backup model used when the main one is busy
 
 const SYSTEM = `You are MAYA, a personal voice assistant running on the user's Android phone.
 The user speaks Hindi, English or Hinglish. Reply in the same language and script the user used (Hindi in Devanagari, Hinglish in Roman letters, English in English). Keep replies short (1-2 sentences) because they are read aloud.
@@ -47,34 +48,35 @@ function normalizeHistory(history) {
   return out;
 }
 
-async function callAnthropic(env, system, history, text) {
+async function callAnthropic(env, system, history, text, model, signal) {
   const messages = normalizeHistory(history).map((h) => ({ role: h.role, content: h.text }));
   if (messages.length && messages[messages.length - 1].role === "user") messages[messages.length - 1].content += "\n" + text;
   else messages.push({ role: "user", content: text });
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
+    signal,
     headers: {
       "content-type": "application/json",
       "x-api-key": env.ANTHROPIC_API_KEY,
       "anthropic-version": "2023-06-01",
     },
-    body: JSON.stringify({ model: env.MODEL || "claude-haiku-5-5", max_tokens: 600, system, messages }),
+    body: JSON.stringify({ model, max_tokens: 600, system, messages }),
   });
   const data = await r.json();
-  if (!r.ok) throw new Error((data.error && data.error.message) || "Anthropic error " + r.status);
+  if (!r.ok) throw httpError((data.error && data.error.message) || "Anthropic error " + r.status, r.status);
   return (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
 }
 
-async function callGemini(env, system, history, text) {
+async function callGemini(env, system, history, text, model, signal) {
   const contents = normalizeHistory(history).map((h) => ({
     role: h.role === "assistant" ? "model" : "user",
     parts: [{ text: h.text }],
   }));
   if (contents.length && contents[contents.length - 1].role === "user") contents[contents.length - 1].parts[0].text += "\n" + text;
   else contents.push({ role: "user", parts: [{ text }] });
-  const model = env.MODEL || "gemini-flash-latest";
   const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
     method: "POST",
+    signal,
     headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
@@ -83,9 +85,42 @@ async function callGemini(env, system, history, text) {
     }),
   });
   const data = await r.json();
-  if (!r.ok) throw new Error((data.error && data.error.message) || "Gemini error " + r.status);
+  if (!r.ok) throw httpError((data.error && data.error.message) || "Gemini error " + r.status, r.status);
   const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
   return parts.map((p) => p.text || "").join("");
+}
+
+function httpError(message, status) {
+  const e = new Error(message);
+  e.status = status;
+  return e;
+}
+
+const RETRYABLE = new Set([404, 429, 500, 502, 503, 504, 529]);
+
+// Try the main model, then a backup model, then the main model once more.
+// Each attempt is cut off after 9 seconds so the app never waits too long.
+async function generate(env, system, history, text) {
+  const provider = String(env.PROVIDER || "anthropic").toLowerCase();
+  const primary = env.MODEL || (provider === "gemini" ? "gemini-flash-latest" : "claude-haiku-5-5");
+  const backup = env.FALLBACK_MODEL || (provider === "gemini" ? "gemini-2.5-flash-lite" : "claude-sonnet-5-5");
+  let lastErr;
+  for (const model of [primary, backup, primary]) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 9000);
+    try {
+      return provider === "gemini"
+        ? await callGemini(env, system, history, text, model, ctrl.signal)
+        : await callAnthropic(env, system, history, text, model, ctrl.signal);
+    } catch (e) {
+      lastErr = e;
+      const retry = e.name === "AbortError" || e.status === undefined || RETRYABLE.has(e.status);
+      if (!retry) throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastErr;
 }
 
 function parsePlan(raw) {
@@ -111,11 +146,11 @@ export default {
     const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
     const system = SYSTEM + "\n\nCurrent date and time on the user's phone: " + String(body.now || "unknown");
     try {
-      const provider = String(env.PROVIDER || "anthropic").toLowerCase();
-      const out = provider === "gemini" ? await callGemini(env, system, history, text) : await callAnthropic(env, system, history, text);
+      const out = await generate(env, system, history, text);
       return json(parsePlan(out));
     } catch (e) {
-      return json({ error: String(e.message || e).slice(0, 300) }, 502);
+      const busy = e.name === "AbortError" || e.status === 429 || e.status === 503 || e.status === 529;
+      return json({ error: busy ? "AI abhi busy hai, thodi der baad dobara try karein." : String(e.message || e).slice(0, 300) }, 502);
     }
   },
 };

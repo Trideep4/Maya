@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
+import android.telecom.TelecomManager
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 
@@ -21,11 +23,17 @@ class PhoneActions(private val context: Context) {
         prefs.edit().putString("last_number", number).putString("last_name", name).apply()
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==
             PackageManager.PERMISSION_GRANTED
-        val intent = Intent(if (granted) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val uri = Uri.fromParts("tel", number, null)
+        if (granted) {
+            // TelecomManager works even when MAYA runs in the background / phone is locked
+            try {
+                (context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager).placeCall(uri, Bundle())
+                return "Calling $name."
+            } catch (e: Exception) { /* fall back to the dialer below */ }
+        }
         return try {
-            context.startActivity(intent)
-            if (granted) "Calling $name." else "Dialer khol diya, call button dabaiye."
+            context.startActivity(Intent(Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "Dialer khol diya, call button dabaiye."
         } catch (e: Exception) {
             "Call nahi lag paya."
         }

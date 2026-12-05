@@ -28,3 +28,9 @@ APK: app/build/outputs/apk/debug/
 1. Deploy `backend/worker.js` as a Cloudflare Worker (see chat steps). Set secrets APP_TOKEN and ANTHROPIC_API_KEY (or PROVIDER=gemini + GEMINI_API_KEY).
 2. In the app tap the gear icon, enter the Worker URL and the same APP_TOKEN.
 3. Anything the local rules do not understand goes to the AI. Simple commands (open app, alarm, call) stay instant and offline.
+
+## Hey Maya + calls (v5)
+- Settings (gear) -> switch "Hey Maya (background)" starts a foreground service with a notification.
+- The wake-word model (Vosk small English) is downloaded by the GitHub Actions build into assets; first start unpacks it.
+- Incoming call: MAYA asks "Uthaun ya kaat doon?" - say "uthao" or "kaat do".
+- Also allow "display over other apps" and disable battery optimization for MAYA, otherwise some phones kill the service or block app launching.
