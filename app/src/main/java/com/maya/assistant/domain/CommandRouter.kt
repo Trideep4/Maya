@@ -12,15 +12,23 @@ import com.maya.assistant.actions.ContactsRepo
 import com.maya.assistant.actions.LaunchHelper
 import com.maya.assistant.actions.MapsActions
 import com.maya.assistant.actions.MediaActions
+import com.maya.assistant.actions.WebActions
 import com.maya.assistant.actions.PhoneActions
 import com.maya.assistant.brain.BrainAction
 
 /** Rule-based router (Hindi/Devanagari + Hinglish + English). Phase 4 adds the AI brain. */
 class CommandRouter(private val context: Context) {
+    companion object {
+        /** Action types the AI brain may ask for. Anything else is reported as unsupported. */
+        val SUPPORTED_ACTIONS = setOf("open_app", "call", "redial", "sms", "alarm", "contact_info",
+            "play_music", "media_control", "volume", "maps_search", "navigate", "web_search")
+    }
+
     private val launcher = AppLauncher(context)
     private val phone = PhoneActions(context)
     private val media = MediaActions(context)
     private val maps = MapsActions(context)
+    private val web = WebActions(context)
 
     private class Pending(val action: () -> String)
     private var pending: Pending? = null
@@ -67,7 +75,8 @@ class CommandRouter(private val context: Context) {
     private val navWords = setOf("navigate", "navigation", "directions", "direction", "route",
         "नेविगेट", "नेविगेशन", "रास्ता", "raasta", "rasta", "रास्ते")
     private val navFiller = setOf("take", "me", "to", "le", "ले", "chalo", "चलो", "mujhe", "मुझे", "tak", "तक",
-        "jao", "जाओ", "jana", "जाना", "dikhao", "show", "for", "दिखाओ")
+        "jao", "जाओ", "jana", "जाना", "dikhao", "show", "for", "दिखाओ",
+        "maps", "map", "google", "मैप", "मैप्स", "पर", "par", "pe", "पे", "में", "mein", "me")
 
     private val hindiNumbers = mapOf(
         "एक" to 1, "दो" to 2, "तीन" to 3, "चार" to 4, "पांच" to 5, "पाँच" to 5, "छह" to 6, "छः" to 6, "छै" to 6,
@@ -187,6 +196,7 @@ class CommandRouter(private val context: Context) {
         "volume" -> RouterResult.Reply(media.volume(a.args["direction"].orEmpty().trim().lowercase(), a.args["level"]?.toIntOrNull()))
         "maps_search" -> RouterResult.Reply(a.args["query"].orEmpty().trim().let { if (it.isBlank()) "Kya dhoondhna hai?" else maps.search(it) })
         "navigate" -> navigateTo(a.args["destination"].orEmpty().trim())
+        "web_search" -> RouterResult.Reply(a.args["query"].orEmpty().trim().let { if (it.isBlank()) "Kya search karna hai?" else web.search(it) })
         else -> RouterResult.Reply("")
     }
 

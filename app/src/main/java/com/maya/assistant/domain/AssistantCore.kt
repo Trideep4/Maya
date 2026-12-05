@@ -37,7 +37,9 @@ class AssistantCore(context: Context) {
             return Result.Say("AI se connect nahi ho paya: ${it.message ?: "unknown error"}", false)
         }
         val outputs = mutableListOf<String>()
+        var unsupported = 0
         for (a in plan.actions.take(5)) {
+            if (a.type !in CommandRouter.SUPPORTED_ACTIONS) { unsupported++; continue }
             when (val r = router.execute(a)) {
                 is RouterResult.Reply -> if (r.text.isNotBlank()) outputs += r.text
                 is RouterResult.NeedPermission -> return Result.NeedPermission(r.permissions, r.message)
@@ -47,7 +49,10 @@ class AssistantCore(context: Context) {
         }
         if (router.hasPending) return Result.Say(outputs.lastOrNull().orEmpty(), true)
         val say = (listOf(plan.reply) + outputs).filter { it.isNotBlank() }.joinToString(" ")
-            .ifBlank { "Samajh nahi aaya, dobara bolein." }
+            .ifBlank {
+                if (unsupported > 0) "Ye kaam is app version me abhi nahi hai. App ka naya version install karein."
+                else "Samajh nahi aaya, dobara bolein."
+            }
         return Result.Say(say, false)
     }
 }
